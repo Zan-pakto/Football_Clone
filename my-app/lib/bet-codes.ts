@@ -8,9 +8,27 @@ export interface BetSelection {
   country?: string;
   matchDate?: string;
   kickoffTime?: string;
+  kickoffUtc?: string | null;
   market: string;
   pick: string;
   odds: number;
+}
+
+export interface MatchedLegReport {
+  match: string;
+  market: string;
+  pick: string;
+  sportybetMatch: string;
+  sportybetEventId: string;
+  sportybetOdds: number;
+  matchScore: number;
+}
+
+export interface UnmatchedLegReport {
+  match: string;
+  market: string;
+  pick: string;
+  reason: string;
 }
 
 export interface MarketValidationResult {
@@ -44,7 +62,11 @@ export interface GeneratedBetCodeResult {
     desktop: string[];
   };
   totalOdds: number;
+  bookieOdds?: number;
   picksCount: number;
+  matchedLegs?: MatchedLegReport[];
+  unmatchedLegs?: UnmatchedLegReport[];
+  fallbackReason?: string;
   expiresAt: string;
   generatedAt: string;
   error?: string;

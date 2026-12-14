@@ -4,6 +4,7 @@ import { normalizeScrapedMatchToMatchData } from "../scraper/nerdytips-normalize
 import { store } from "../db/store";
 import { prisma } from "../db/prisma";
 import { MatchData } from "../types";
+import { BetCodesService, BetSelection } from "../bet-codes/bet-codes-service";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -418,6 +419,11 @@ export class TelegramBotService {
       await this.sendBankerPicks(ctx);
     });
 
+    this.bot.callbackQuery("book_vip_acca_sportybet", async (ctx) => {
+      await ctx.answerCallbackQuery({ text: "Generating SportyBet booking code..." });
+      await this.sendVipAccaSportyBetCode(ctx);
+    });
+
     this.bot.callbackQuery("vip_picks", async (ctx) => {
       await ctx.answerCallbackQuery();
       await this.sendVipPicks(ctx, 1);
@@ -700,6 +706,8 @@ export class TelegramBotService {
         }
 
         const keyboard = new InlineKeyboard()
+          .text("🎟️ Get SportyBet Booking Code", "book_vip_acca_sportybet")
+          .row()
           .url("🌐 View Detailed Breakdown", `${clientAppUrl}/bet-of-the-day`)
           .row()
           .text("👑 View All VIP Picks", "vip_picks");
@@ -725,6 +733,80 @@ export class TelegramBotService {
       console.error("[TelegramBotService] Error in sendBankerPicks:", err.message);
       await ctx.reply("🎯 Check out the Banker of the Day on our live dashboard:", {
         reply_markup: new InlineKeyboard().url("🌐 Open Banker Page", `${clientAppUrl}/bet-of-the-day`),
+      });
+    }
+  }
+
+  /**
+   * Generates a live SportyBet booking code for Today's VIP 5-Fold ACCA Slip
+   */
+  private async sendVipAccaSportyBetCode(ctx: any) {
+    try {
+      const { isVip } = await this.checkUserVipStatus(ctx.from?.id || 0);
+      if (!isVip) {
+        await ctx.reply("🔒 SportyBet auto-booking in Telegram is unlocked for VIP Pro members.", {
+          reply_markup: new InlineKeyboard().text("👑 Upgrade to VIP", "vip_upgrade"),
+        });
+        return;
+      }
+
+      const botd = await nerdyTipsScraper.scrapeBetOfTheDay("0");
+      const slip = botd.slip && botd.slip.length > 0 ? botd.slip : botd.bankers || [];
+
+      if (slip.length === 0) {
+        await ctx.reply("⚽ Today's ACCA slip is still syncing. Try again in a few minutes.");
+        return;
+      }
+
+      const selections: BetSelection[] = slip.map((s: ScrapedMatch) => ({
+        id: s.id,
+        homeTeam: s.homeTeam,
+        awayTeam: s.awayTeam,
+        league: s.league,
+        country: s.country,
+        kickoffUtc: s.kickoffUtc,
+        market: s.bestTip || "1X2",
+        pick: s.bestTip || "1",
+        odds: typeof s.tipOdds === "number" ? s.tipOdds : parseFloat(String(s.tipOdds || "1.50")) || 1.5,
+      }));
+
+      const result = await BetCodesService.generateOrConvert({
+        targetBookmaker: "sportybet",
+        selections,
+      });
+
+      if (result.bookingCode) {
+        let msg = `🎟️ <b>SPORTYBET BOOKING CODE READY</b>\n\n`;
+        msg += `Code: <code>${this.escapeHtml(result.bookingCode)}</code>\n`;
+        msg += `Booked: <b>${result.matchedLegs?.length || result.picksCount}/${selections.length} picks</b> | Odds: <b>${result.totalOdds.toFixed(2)}x</b>\n\n`;
+
+        if (result.unmatchedLegs && result.unmatchedLegs.length > 0) {
+          msg += `⚠️ Skipped (${result.unmatchedLegs.length}): ${result.unmatchedLegs.map((u) => this.escapeHtml(u.match)).join(", ")}\n\n`;
+        }
+
+        msg += `Tap below to load directly on SportyBet NG:`;
+
+        await ctx.reply(msg, {
+          parse_mode: "HTML",
+          reply_markup: new InlineKeyboard().url("🚀 Load on SportyBet", result.loadUrl || result.directWebUrl),
+        });
+      } else {
+        let msg = `📋 <b>SPORTYBET ACCA SLIP</b>\n\n`;
+        if (result.fallbackReason) {
+          msg += `<i>${this.escapeHtml(result.fallbackReason)}</i>\n\n`;
+        }
+        selections.forEach((s, i) => {
+          msg += `${i + 1}. <b>${this.escapeHtml(s.homeTeam)} vs ${this.escapeHtml(s.awayTeam)}</b> — ${this.escapeHtml(s.pick)} @ ${s.odds.toFixed(2)}\n`;
+        });
+        await ctx.reply(msg, {
+          parse_mode: "HTML",
+          reply_markup: new InlineKeyboard().url("🌐 Open SportyBet NG", result.directWebUrl),
+        });
+      }
+    } catch (err: any) {
+      console.error("[TelegramBotService] Error in sendVipAccaSportyBetCode:", err.message);
+      await ctx.reply("⚠️ Could not generate SportyBet booking code right now. Please try on the WebApp.", {
+        reply_markup: new InlineKeyboard().url("🌐 Open Bet Builder", `${clientAppUrl}/bet-builder`),
       });
     }
   }

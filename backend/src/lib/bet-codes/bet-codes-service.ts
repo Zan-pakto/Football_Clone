@@ -1,4 +1,10 @@
 import crypto from "crypto";
+import {
+  sportyBetProvider,
+  SportyBetProvider,
+  MatchedLegReport,
+  UnmatchedLegReport,
+} from "./sportybet-provider";
 
 export interface BetSelection {
   id?: string;
@@ -8,6 +14,7 @@ export interface BetSelection {
   country?: string;
   matchDate?: string;
   kickoffTime?: string;
+  kickoffUtc?: string | null;
   market: string;
   pick: string;
   odds: number;
@@ -46,7 +53,11 @@ export interface GeneratedBetCodeResult {
     desktop: string[];
   };
   totalOdds: number;
+  bookieOdds?: number;
   picksCount: number;
+  matchedLegs?: MatchedLegReport[];
+  unmatchedLegs?: UnmatchedLegReport[];
+  fallbackReason?: string;
   expiresAt: string;
   generatedAt: string;
   error?: string;
@@ -176,6 +187,16 @@ export function validateUniversalMarkets(selections: BetSelection[]): MarketVali
  * Generates official booking code formatting and platform instructions
  */
 export class BetCodesService {
+  private static customSportyBetProvider: SportyBetProvider | null = null;
+
+  public static setSportyBetProvider(provider: SportyBetProvider | null): void {
+    this.customSportyBetProvider = provider;
+  }
+
+  private static get activeSportyBetProvider(): SportyBetProvider {
+    return this.customSportyBetProvider || sportyBetProvider;
+  }
+
   private static get betpaddiApiKey(): string {
     return process.env.BETPADDI_API_KEY || "";
   }
@@ -535,8 +556,78 @@ export class BetCodesService {
     }
 
     // ── 2. BET BUILDER CUSTOM SLIP GENERATION ──
-    // Custom slips generated on the fly cannot be converted into fake bookmaker hashes.
-    // Instead, provide clean formatted betting data and direct bookmaker links.
+    const canConvertViaExternalApi = Boolean(this.betpaddiApiKey || this.convertBetCodesApiKey);
+    const shouldAttemptSportyBet =
+      selections.length > 0 &&
+      (targetBookmaker === "sportybet" || canConvertViaExternalApi);
+
+    let fallbackReason: string | undefined;
+    let matchedLegs: MatchedLegReport[] | undefined;
+    let unmatchedLegs: UnmatchedLegReport[] | undefined;
+
+    if (shouldAttemptSportyBet) {
+      try {
+        const sbResult = await this.activeSportyBetProvider.generateBookingCode(selections);
+        matchedLegs = sbResult.matchedLegs;
+        unmatchedLegs = sbResult.unmatchedLegs;
+        fallbackReason = sbResult.errorReason;
+
+        if (sbResult.success && sbResult.bookingCode) {
+          // Direct SportyBet code generation succeeded
+          if (targetBookmaker === "sportybet") {
+            const meta = this.getBookmakerMeta("sportybet", sbResult.bookingCode);
+            return {
+              success: true,
+              bookingCode: sbResult.bookingCode,
+              sourceBookmaker: "sportybet",
+              targetBookmaker: "sportybet",
+              bookmakerLabel: meta.label,
+              brandColor: meta.brandColor,
+              loadUrl: sbResult.loadUrl || meta.loadUrl,
+              directWebUrl: sbResult.directWebUrl || meta.directWebUrl,
+              universalValidation,
+              provider: "direct_sync",
+              instructions: meta.instructions,
+              totalOdds: sbResult.totalBookieOdds > 1 ? sbResult.totalBookieOdds : parseFloat(totalOdds.toFixed(2)),
+              bookieOdds: sbResult.totalBookieOdds,
+              picksCount: sbResult.matchedLegs.length,
+              matchedLegs: sbResult.matchedLegs,
+              unmatchedLegs: sbResult.unmatchedLegs,
+              expiresAt,
+              generatedAt: new Date().toISOString(),
+            };
+          }
+
+          // Hybrid fan-out: generated a live SportyBet code, now convert it to target bookmaker
+          if (canConvertViaExternalApi) {
+            const converted = await this.generateOrConvert({
+              targetBookmaker,
+              sourceBookmaker: "sportybet",
+              existingCode: sbResult.bookingCode,
+              selections,
+            });
+            if (converted.success && converted.bookingCode) {
+              return {
+                ...converted,
+                matchedLegs: sbResult.matchedLegs,
+                unmatchedLegs: sbResult.unmatchedLegs,
+              };
+            }
+            fallbackReason =
+              converted.error ||
+              `Generated SportyBet anchor code (${sbResult.bookingCode}), but conversion to ${targetBookmaker} failed.`;
+          }
+        }
+      } catch (err: any) {
+        fallbackReason = err?.message || "SportyBet direct sync failed";
+        console.warn("[BetCodesService] SportyBet generation error:", fallbackReason);
+      }
+    } else if (targetBookmaker !== "sportybet") {
+      fallbackReason =
+        `Direct slip booking currently supports SportyBet; add BETPADDI_API_KEY or CONVERT_BET_CODES_API_KEY to auto-convert SportyBet slips to ${targetBookmaker}.`;
+    }
+
+    // Graceful fallback: provide clean formatted betting data and direct bookmaker links
     const meta = this.getBookmakerMeta(targetBookmaker, "");
     return {
       success: true,
@@ -552,6 +643,9 @@ export class BetCodesService {
       instructions: meta.instructions,
       totalOdds: parseFloat(totalOdds.toFixed(2)),
       picksCount: selections.length,
+      matchedLegs,
+      unmatchedLegs,
+      fallbackReason,
       expiresAt,
       generatedAt: new Date().toISOString(),
     };

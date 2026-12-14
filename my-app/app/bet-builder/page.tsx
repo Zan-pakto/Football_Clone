@@ -38,6 +38,8 @@ import {
 interface SlipMatch {
   id: string;
   datetime: string;
+  rawMatchDate?: string;
+  kickoffUtc?: string | null;
   country: string;
   league: string;
   homeTeam: string;
@@ -768,6 +770,8 @@ export default function BetBuilderPage() {
       return {
         id: m.id,
         datetime: formatWindowMatchDatetime(m),
+        rawMatchDate: m.matchDate,
+        kickoffUtc: m.kickoffUtc,
         country: m.country || "World",
         league: m.leagueName || "League",
         homeTeam: m.homeTeam,
@@ -1157,7 +1161,8 @@ export default function BetBuilderPage() {
           awayTeam: m.awayTeam,
           league: m.league,
           country: m.country,
-          matchDate: m.datetime,
+          matchDate: m.rawMatchDate || m.datetime,
+          kickoffUtc: m.kickoffUtc,
           market: m.marketName,
           pick: m.pick,
           odds: m.odds,
@@ -3190,7 +3195,23 @@ export default function BetBuilderPage() {
                   </div>
 
                   {/* Tab 1: 1-Click Booking Code & Slip Placement */}
-                  {currentBookingCode ? (
+                  {isGeneratingCode ? (
+                    <div
+                      style={{
+                        background: "rgba(8, 7, 30, 0.85)",
+                        border: "1px solid rgba(124, 108, 245, 0.35)",
+                        borderRadius: 14,
+                        padding: "24px 20px",
+                        marginBottom: 16,
+                        textAlign: "center",
+                        color: "#d4cde3",
+                        fontSize: 13,
+                        fontWeight: 700,
+                      }}
+                    >
+                      Matching fixtures &amp; generating live {selectedBookie === "sportybet" ? "SportyBet" : selectedBookie === "bet9ja" ? "Bet9ja" : selectedBookie.toUpperCase()} booking code...
+                    </div>
+                  ) : currentBookingCode ? (
                     /* Genuine Verified Booking Code Available */
                     <div
                       style={{
@@ -3202,7 +3223,7 @@ export default function BetBuilderPage() {
                         boxShadow: "inset 0 0 20px rgba(0, 0, 0, 0.4)",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <span style={{ fontSize: 11, fontWeight: 800, color: "#8a85b5", textTransform: "uppercase", letterSpacing: "0.05em" }}>
                             {selectedBookie.toUpperCase()} BOOKING CODE
@@ -3233,9 +3254,27 @@ export default function BetBuilderPage() {
                             color: "#2fd08a",
                           }}
                         >
-                          {generatedSlip.length} Picks · {calculatedOdds.toFixed(2)} Odds
+                          {convertedCodeResult?.matchedLegs?.length || convertedCodeResult?.picksCount || generatedSlip.length}/{generatedSlip.length} Picks · {(convertedCodeResult?.bookieOdds || convertedCodeResult?.totalOdds || calculatedOdds).toFixed(2)} Odds
                         </span>
                       </div>
+
+                      {convertedCodeResult?.unmatchedLegs && convertedCodeResult.unmatchedLegs.length > 0 && (
+                        <div
+                          style={{
+                            marginBottom: 10,
+                            padding: "8px 10px",
+                            borderRadius: 8,
+                            background: "rgba(245, 158, 11, 0.12)",
+                            border: "1px solid rgba(245, 158, 11, 0.35)",
+                            fontSize: 11,
+                            color: "#fde68a",
+                            lineHeight: 1.45,
+                          }}
+                        >
+                          <strong>{convertedCodeResult.unmatchedLegs.length} pick(s) skipped</strong> (not currently open on {selectedBookie}):{" "}
+                          {convertedCodeResult.unmatchedLegs.map((u) => u.match).join(", ")}
+                        </div>
+                      )}
 
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                         <div
@@ -3355,7 +3394,9 @@ export default function BetBuilderPage() {
                       </div>
 
                       <p style={{ fontSize: 12, color: "#cbd5e1", margin: "0 0 14px", lineHeight: 1.5 }}>
-                        Direct booking codes are registered by sportsbooks once a slip is booked on their platform. Use our <strong>1-Click Slip Copy</strong> to copy all picks formatted with matches, markets and odds, or open {selectedBookie === "sportybet" ? "SportyBet" : selectedBookie === "bet9ja" ? "Bet9ja" : selectedBookie.toUpperCase()} directly:
+                        {convertedCodeResult?.fallbackReason
+                          ? `${convertedCodeResult.fallbackReason} Use 1-Click Slip Copy below to copy all picks formatted with matches, markets, and odds:`
+                          : `Direct booking codes are registered by sportsbooks once a slip is booked on their platform. Use our 1-Click Slip Copy to copy all picks formatted with matches, markets and odds, or open ${selectedBookie === "sportybet" ? "SportyBet" : selectedBookie === "bet9ja" ? "Bet9ja" : selectedBookie.toUpperCase()} directly:`}
                       </p>
 
                       {/* Primary Action Buttons */}

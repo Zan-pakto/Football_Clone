@@ -74,7 +74,14 @@ router.get("/status", (_req: Request, res: Response) => {
     success: true,
     service: "jolloftips-bet-codes-converter",
     hasExternalApiKey: Boolean(process.env.BETPADDI_API_KEY || process.env.CONVERT_BET_CODES_API_KEY),
-    activeProvider: process.env.BETPADDI_API_KEY ? "betpaddi" : process.env.CONVERT_BET_CODES_API_KEY ? "convertbetcodes" : "manual",
+    activeProvider: process.env.BETPADDI_API_KEY ? "betpaddi" : process.env.CONVERT_BET_CODES_API_KEY ? "convertbetcodes" : "sportybet_direct",
+    directBooking: {
+      sportybet: {
+        enabled: true,
+        country: (process.env.SPORTYBET_COUNTRY || "ng").toLowerCase(),
+        proxyConfigured: Boolean(process.env.SPORTYBET_PROXY_URL),
+      },
+    },
     supportedBookmakers: [
       { id: "sportybet", name: "SportyBet", primary: true, color: "#e41b23" },
       { id: "bet9ja", name: "Bet9ja", primary: true, color: "#008753" },
